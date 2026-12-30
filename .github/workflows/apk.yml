@@ -1,1 +1,233 @@
+name: APK olustur
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Proje dosyalarini yaz
+        run: |
+          set -e
+          cat > settings.gradle <<'DOSYA_SONU'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          DOSYA_SONU
+          mkdir -p app
+          cat > app/build.gradle <<'DOSYA_SONU'
+          plugins { id 'com.android.application' version '8.5.2' }
+          android {
+              namespace 'com.stok.takip'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'com.stok.takip'
+                  minSdk 26
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+          }
+          DOSYA_SONU
+          mkdir -p app/src/main
+          cat > app/src/main/AndroidManifest.xml <<'DOSYA_SONU'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <application android:label="Stok Takip" android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+              <activity android:name=".MainActivity" android:exported="true"
+                  android:configChanges="orientation|screenSize|keyboardHidden|uiMode">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          DOSYA_SONU
+          mkdir -p app/src/main/java/com/stok/takip
+          cat > app/src/main/java/com/stok/takip/MainActivity.java <<'DOSYA_SONU'
+          package com.stok.takip;
 
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.webkit.WebView;
+
+          public class MainActivity extends Activity {
+              @Override
+              protected void onCreate(Bundle state) {
+                  super.onCreate(state);
+                  WebView web = new WebView(this);
+                  web.getSettings().setJavaScriptEnabled(true);
+                  web.getSettings().setDomStorageEnabled(true);
+                  setContentView(web);
+                  web.loadUrl("file:///android_asset/index.html");
+              }
+          }
+          DOSYA_SONU
+          mkdir -p app/src/main/assets
+          cat > app/src/main/assets/index.html <<'DOSYA_SONU'
+          <!doctype html>
+          <html lang="tr">
+          <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+          <title>Stok Takip</title>
+          <meta name="claude:search" content="Türkçe stok takip uygulaması. Ürün eklenir, stok girişi ve çıkışı yapılır, kritik seviyenin altına düşen ürünler sarı şeritle gösterilir. Envanter ve depo takibi için sade bir liste.">
+          <style>
+          :root{--bg:#eef1f4;--card:#fff;--ink:#17263a;--soft:#5b6a7d;--line:#cfd6de;--btn:#1d4e89;--btnink:#fff;--warn:#f2b705;--bad:#b3261e;color-scheme:light;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+          @media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#101821;--card:#19232f;--ink:#e6ecf3;--soft:#9aa9ba;--line:#304052;--btn:#7fb0ea;--btnink:#0c1621;--bad:#ff8a80;color-scheme:dark}}
+          :root[data-theme=dark]{--bg:#101821;--card:#19232f;--ink:#e6ecf3;--soft:#9aa9ba;--line:#304052;--btn:#7fb0ea;--btnink:#0c1621;--bad:#ff8a80;color-scheme:dark}
+          *{box-sizing:border-box}
+          body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 Barlow,system-ui,sans-serif}
+          main{max-width:640px;margin:auto;padding:16px}
+          h1{font:700 2rem 'Barlow Condensed',sans-serif;margin:4px 0}
+          p{margin:4px 0 12px;color:var(--soft)}
+          input,select,button{font:inherit;color:inherit;border:1px solid var(--line);border-radius:6px;background:var(--card);padding:9px 10px;min-width:0}
+          button{cursor:pointer;font-weight:600}
+          .main{background:var(--btn);border-color:var(--btn);color:var(--btnink)}
+          details,.item{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:10px}
+          summary{font-weight:600;cursor:pointer}
+          form{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+          label{display:grid;font-size:.85rem;color:var(--soft)}
+          label input{color:var(--ink)}
+          .wide{grid-column:1/-1}
+          .bar{display:flex;gap:8px;margin:12px 0}
+          .bar input{flex:1}
+          [aria-pressed=true]{background:var(--warn);color:#17263a}
+          .item{border-left:8px solid var(--line)}
+          .item.low{border-left-color:var(--warn)}
+          .top{display:flex;justify-content:space-between;gap:10px}
+          .top b{overflow-wrap:anywhere}
+          .qty{font:700 2rem/1 'Barlow Condensed',sans-serif;white-space:nowrap}
+          .sub,.hist{font-size:.85rem;color:var(--soft)}
+          .acts{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 4px}
+          .acts input{width:72px}
+          .del{color:var(--bad)}
+          #msg{min-height:1.4em;color:var(--bad)}
+          </style>
+          </head>
+          <body>
+          <main>
+          <h1>Stok Takip</h1>
+          <p id="info">Yükleniyor…</p>
+          <details id="box"><summary id="ftitle">Yeni ürün ekle</summary>
+          <form id="f">
+          <label class="wide">Ürün adı<input name="name" required maxlength="80"></label>
+          <label>Stok kodu<input name="code" maxlength="30"></label>
+          <label>Birim<select name="unit"><option>adet</option><option>kg</option><option>lt</option><option>kutu</option><option>metre</option></select></label>
+          <label id="ql">Miktar<input name="qty" type="number" min="0" step="any" value="0"></label>
+          <label>Kritik seviye<input name="min" type="number" min="0" step="any" value="5"></label>
+          <label class="wide">Birim fiyat (₺)<input name="price" type="number" min="0" step="any" value="0"></label>
+          <button class="main" id="save">Ürünü kaydet</button><button type="button" id="cancel">Vazgeç</button>
+          </form></details>
+          <div class="bar"><input id="q" placeholder="Ad veya kod ara" aria-label="Ara"><button id="lowbtn" aria-pressed="false">Kritik</button></div>
+          <div id="msg" role="status"></div>
+          <div id="list"></div>
+          </main>
+          <script>
+          const $=s=>document.querySelector(s),f=$('#f'),list=$('#list');
+          let items={},col=null,edit=null,onlyLow=false,ready=false;
+          const rows=new Map(),KEY='stok-urunler';
+          const fmt=n=>(+n||0).toLocaleString('tr-TR',{maximumFractionDigits:2});
+          const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x)e.textContent=x;return e};
+          const say=t=>$('#msg').textContent=t||'';
+
+          async function write(id,data){
+           if(!ready){say('Veriler henüz yüklenmedi.');return false}
+           try{
+            if(col){const d=col.doc(id);data?await d.set(data):await d.delete()}
+            else{const next={...items};data?next[id]=data:delete next[id];localStorage.setItem(KEY,JSON.stringify(next));items=next;draw()}
+            say();return true
+           }catch(e){say('Kaydedilemedi. Yetkinizi ve bağlantınızı kontrol edin.');return false}
+          }
+
+          function makeRow(id){
+           const r=el('div','item'),top=el('div','top'),left=el('div'),name=el('b'),sub=el('div','sub'),qty=el('div','qty');
+           left.append(name,sub);top.append(left,qty);
+           const acts=el('div','acts'),n=el('input');n.type='number';n.min='0';n.step='any';n.value=1;n.setAttribute('aria-label','Hareket miktarı');
+           const hist=el('div','hist');
+           let busy=false,sure=false;
+           const move=async s=>{
+            const p=items[id],v=+n.value;
+            if(busy)return;
+            if(!(v>0))return say('Sıfırdan büyük bir miktar girin.');
+            const q=Math.round((p.qty+s*v)*100)/100;
+            if(q<0)return say(`Stok yetersiz: ${p.name} için ${fmt(p.qty)} ${p.unit} var.`);
+            busy=true;
+            const line=`${new Date().toLocaleDateString('tr-TR')} ${s>0?'giriş +':'çıkış −'}${fmt(v)}`;
+            await write(id,{...p,qty:q,hist:[line,...(p.hist||[])].slice(0,3)});
+            busy=false
+           };
+           const btn=(t,fn,c)=>{const b=el('button',c,t);b.onclick=fn;return b};
+           const del=btn('Sil',()=>{if(sure)return write(id,null);sure=true;del.textContent='Silinsin mi?';setTimeout(()=>{sure=false;del.textContent='Sil'},3000)},'del');
+           acts.append(n,btn('Giriş',()=>move(1),'main'),btn('Çıkış',()=>move(-1)),btn('Düzenle',()=>{
+            const p=items[id];edit=id;
+            for(const k of ['name','code','unit','min','price','qty'])f[k].value=p[k];
+            $('#ql').hidden=true;$('#ftitle').textContent='Ürünü düzenle';$('#box').open=true;$('#box').scrollIntoView()
+           }),del);
+           r.append(top,acts,hist);
+           r.update=p=>{name.textContent=p.name;sub.textContent=[p.code,p.price?`${fmt(p.price)} ₺`:''].filter(Boolean).join(', ');qty.textContent=`${fmt(p.qty)} ${p.unit}`;hist.textContent=(p.hist||[]).join(' | ');r.classList.toggle('low',p.qty<=p.min)};
+           return r
+          }
+
+          function draw(){
+           const s=$('#q').value.toLocaleLowerCase('tr-TR');
+           const all=Object.entries(items).sort((a,b)=>a[1].name.localeCompare(b[1].name,'tr'));
+           for(const[id,r]of rows)if(!items[id]){r.remove();rows.delete(id)}
+           let shown=0;
+           for(const[id,p]of all){
+            let r=rows.get(id);if(!r){r=makeRow(id);rows.set(id,r);list.append(r)}
+            r.update(p);
+            r.hidden=!`${p.name} ${p.code}`.toLocaleLowerCase('tr-TR').includes(s)||(onlyLow&&p.qty>p.min);
+            if(!r.hidden)shown++
+           }
+           $('#empty')?.remove();
+           if(!shown){const e=el('p','',all.length?'Aramaya uyan ürün yok.':'Henüz ürün yok. “Yeni ürün ekle” ile başlayın.');e.id='empty';list.append(e)}
+           const low=all.filter(([,p])=>p.qty<=p.min).length,val=all.reduce((t,[,p])=>t+p.qty*p.price,0);
+           $('#info').textContent=`${all.length} ürün, ${low} kritik, toplam stok değeri ${fmt(val)} ₺`
+          }
+
+          function reset(){edit=null;f.reset();$('#ql').hidden=false;$('#ftitle').textContent='Yeni ürün ekle';$('#box').open=false}
+          $('#cancel').onclick=reset;
+          f.onsubmit=async e=>{
+           e.preventDefault();
+           const d=Object.fromEntries(new FormData(f)),old=edit&&items[edit];
+           if(!d.name.trim())return say('Ürün adı yazın.');
+           if(edit&&!old){reset();return say('Bu ürün silinmiş.')}
+           const p={name:d.name.trim(),code:d.code.trim(),unit:d.unit,min:+d.min||0,price:+d.price||0,qty:old?old.qty:+d.qty||0,hist:old?old.hist||[]:[]};
+           $('#save').disabled=true;
+           if(await write(edit||'u'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),p))reset();
+           $('#save').disabled=false
+          };
+          $('#q').oninput=draw;
+          $('#lowbtn').onclick=e=>{onlyLow=!onlyLow;e.target.setAttribute('aria-pressed',onlyLow);draw()};
+
+          (async()=>{
+           let db=null;
+           try{db=await window.claude?.use('db')}catch(e){}
+           if(db){
+            col=db.collection('products');
+            const t=setTimeout(()=>say('Veriler yüklenemedi. Biraz sonra sayfayı yeniden açın.'),10000);
+            col.onSnapshot(s=>{clearTimeout(t);ready=true;say();items={};s.docs.forEach(d=>items[d.id]=d.data());draw()},
+             ()=>{clearTimeout(t);say('Veriler okunamadı.')})
+           }else{
+            try{items=JSON.parse(localStorage.getItem(KEY))||{};ready=true;draw();say('Veriler yalnızca bu cihazda saklanıyor.')}
+            catch(e){say('Bu tarayıcıda kayıt yapılamıyor.')}
+           }
+          })();
+          </script>
+          </body>
+          </html>
+          DOSYA_SONU
+      - name: APK derle
+        run: gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stok-takip-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
