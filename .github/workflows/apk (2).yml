@@ -1,0 +1,497 @@
+name: APK olustur
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Proje dosyalarini yaz
+        run: |
+          set -e
+          cat > settings.gradle <<'DOSYA_SONU'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          DOSYA_SONU
+          cat > gradle.properties <<'DOSYA_SONU'
+          android.useAndroidX=true
+          org.gradle.jvmargs=-Xmx2g
+          DOSYA_SONU
+          mkdir -p app
+          cat > app/build.gradle <<'DOSYA_SONU'
+          plugins { id 'com.android.application' version '8.5.2'; id 'com.google.gms.google-services' version '4.4.2' }
+          android {
+              namespace 'com.stok.takip'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'com.stok.takip'
+                  minSdk 26
+                  targetSdk 34
+                  versionCode 3
+                  versionName '1.0'
+              }
+          }
+          dependencies {
+              implementation platform('com.google.firebase:firebase-bom:33.1.2')
+              implementation 'com.google.firebase:firebase-auth'
+              implementation 'com.google.firebase:firebase-firestore'
+          }
+          DOSYA_SONU
+          mkdir -p app
+          cat > app/google-services.json <<'DOSYA_SONU'
+          {
+            "project_info": {
+              "project_number": "49536658586",
+              "project_id": "simdi-f7a5f",
+              "storage_bucket": "simdi-f7a5f.firebasestorage.app"
+            },
+            "client": [
+              {
+                "client_info": {
+                  "mobilesdk_app_id": "1:49536658586:android:55365051faec6f9aee4323",
+                  "android_client_info": {
+                    "package_name": "com.stok.takip"
+                  }
+                },
+                "oauth_client": [],
+                "api_key": [
+                  {
+                    "current_key": "AIzaSyDft-3CAuMQJNeVVMV7WiIWKbtvxinBssw"
+                  }
+                ],
+                "services": {
+                  "appinvite_service": {
+                    "other_platform_oauth_client": []
+                  }
+                }
+              }
+            ],
+            "configuration_version": "1"
+          }
+          DOSYA_SONU
+          mkdir -p app/src/main
+          cat > app/src/main/AndroidManifest.xml <<'DOSYA_SONU'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+            <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+            <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+            <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
+            <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+            <uses-permission android:name="android.permission.WAKE_LOCK"/>
+            <uses-permission android:name="android.permission.VIBRATE"/>
+            <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
+            <application android:label="Stok Takip" android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+              <activity android:name=".MainActivity" android:exported="true"
+                  android:configChanges="orientation|screenSize|keyboardHidden|uiMode">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+              <activity android:name=".AlarmActivity" android:exported="false" android:launchMode="singleInstance" android:excludeFromRecents="true"/>
+              <service android:name=".CallService" android:exported="false" android:foregroundServiceType="specialUse">
+                <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="factory_call_alerts"/>
+              </service>
+            </application>
+          </manifest>
+          DOSYA_SONU
+          mkdir -p app/src/main/java/com/stok/takip
+          cat > app/src/main/java/com/stok/takip/MainActivity.java <<'DOSYA_SONU'
+          package com.stok.takip;
+
+          import android.app.*;
+          import android.content.*;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.provider.Settings;
+          import android.os.Bundle;
+          import android.text.InputType;
+          import android.view.View;
+          import android.widget.*;
+          import com.google.firebase.auth.FirebaseAuth;
+          import com.google.firebase.firestore.*;
+          import java.util.*;
+
+          public class MainActivity extends Activity {
+              FirebaseAuth auth;
+              FirebaseFirestore db;
+              LinearLayout list;
+              int tab = 0;
+              final List<ListenerRegistration> subs = new ArrayList<>();
+              final Map<String, DocumentSnapshot> machines = new HashMap<>();
+              List<DocumentSnapshot> faults = new ArrayList<>(), stock = new ArrayList<>();
+
+              @Override protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  auth = FirebaseAuth.getInstance();
+                  db = FirebaseFirestore.getInstance();
+                  if (auth.getCurrentUser() == null) login(); else home();
+              }
+              @Override protected void onDestroy() { stop(); super.onDestroy(); }
+              void stop() { for (ListenerRegistration r : subs) r.remove(); subs.clear(); }
+
+              LinearLayout column() {
+                  LinearLayout l = new LinearLayout(this);
+                  l.setOrientation(LinearLayout.VERTICAL);
+                  l.setPadding(24, 24, 24, 24);
+                  return l;
+              }
+              Button button(LinearLayout p, String text, View.OnClickListener c) {
+                  Button x = new Button(this);
+                  x.setText(text); x.setAllCaps(false); x.setOnClickListener(c); p.addView(x);
+                  return x;
+              }
+              void text(LinearLayout p, String s) {
+                  TextView t = new TextView(this);
+                  t.setText(s); t.setTextSize(16); t.setPadding(8, 16, 8, 8); p.addView(t);
+              }
+              EditText field(LinearLayout p, String hint, int type) {
+                  EditText e = new EditText(this);
+                  e.setHint(hint); e.setInputType(type); p.addView(e);
+                  return e;
+              }
+              void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
+              static String val(EditText e) { return e.getText().toString().trim(); }
+              String me() { return auth.getCurrentUser().getEmail(); }
+              String machineName(String id) {
+                  DocumentSnapshot d = machines.get(id);
+                  return d != null && d.getString("ad") != null ? d.getString("ad") : "Makine " + id.substring(1);
+              }
+
+              void login() {
+                  stop();
+                  LinearLayout l = column();
+                  text(l, "Stok ve Makine Takip");
+                  EditText mail = field(l, "E-posta", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+                  EditText pass = field(l, "Şifre (en az 6 karakter)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                  button(l, "Giriş yap", v -> sign(val(mail), val(pass), false));
+                  button(l, "Kayıt ol", v -> sign(val(mail), val(pass), true));
+                  setContentView(l);
+              }
+              void sign(String m, String p, boolean create) {
+                  if (m.isEmpty() || p.length() < 6) { toast("E-posta ve en az 6 karakterli şifre girin."); return; }
+                  (create ? auth.createUserWithEmailAndPassword(m, p) : auth.signInWithEmailAndPassword(m, p))
+                      .addOnSuccessListener(r -> home())
+                      .addOnFailureListener(e -> toast("Olmadı: " + e.getLocalizedMessage()));
+              }
+
+              void home() {
+                  LinearLayout root = column(), tabs = new LinearLayout(this);
+                  tabs.setOrientation(LinearLayout.HORIZONTAL);
+                  String[] names = {"Makineler", "Çağrılar", "Stok"};
+                  for (int i = 0; i < 3; i++) {
+                      final int n = i;
+                      Button x = new Button(this);
+                      x.setText(names[i]); x.setAllCaps(false);
+                      x.setOnClickListener(v -> { tab = n; draw(); });
+                      tabs.addView(x, new LinearLayout.LayoutParams(0, -2, 1));
+                  }
+                  root.addView(tabs);
+                  boolean carrier = carrier();
+                  button(root, carrier ? "Rolüm: TAŞIYICI (aramalar bana gelir)" : "Rolüm: OPERATÖR", v -> askRole());
+                  if (carrier) {
+                      button(root, "Arama izinlerini aç", v -> permissions());
+                      startForegroundService(new Intent(this, CallService.class));
+                  } else stopService(new Intent(this, CallService.class));
+                  if (!prefs().contains("tasiyici")) askRole();
+                  list = column();
+                  ScrollView s = new ScrollView(this);
+                  s.addView(list);
+                  root.addView(s, new LinearLayout.LayoutParams(-1, 0, 1));
+                  button(root, "Çıkış yap", v -> { stopService(new Intent(this, CallService.class)); stop(); auth.signOut(); login(); });
+                  setContentView(root);
+                  listen();
+              }
+              void listen() {
+                  stop();
+                  subs.add(db.collection("makineler").addSnapshotListener((q, e) -> {
+                      if (e != null) { denied(e); return; }
+                      machines.clear();
+                      for (DocumentSnapshot d : q.getDocuments()) machines.put(d.getId(), d);
+                      draw();
+                  }));
+                  subs.add(db.collection("arizalar").orderBy("zaman", Query.Direction.DESCENDING).limit(100).addSnapshotListener((q, e) -> {
+                      if (e != null) { denied(e); return; }
+                      faults = q.getDocuments(); draw();
+                  }));
+                  subs.add(db.collection("stok").orderBy("ad").addSnapshotListener((q, e) -> {
+                      if (e != null) { denied(e); return; }
+                      stock = q.getDocuments(); draw();
+                  }));
+              }
+              void denied(Exception e) {
+                  list.removeAllViews();
+                  text(list, "Veriler açılamadı. Yöneticiden şu e-postaya izin vermesini isteyin:\n" + me() + "\n\n" + e.getLocalizedMessage());
+                  button(list, "Tekrar dene", v -> listen());
+              }
+              void save(com.google.android.gms.tasks.Task<?> t) {
+                  t.addOnFailureListener(e -> toast("Kaydedilemedi: " + e.getLocalizedMessage()));
+              }
+
+              SharedPreferences prefs() { return getSharedPreferences("ayar", 0); }
+              boolean carrier() { return prefs().getBoolean("tasiyici", false); }
+              void askRole() {
+                  new AlertDialog.Builder(this).setTitle("Bu telefonu kim kullanıyor?")
+                      .setItems(new String[]{"Operatör (çağıran)", "Taşıyıcı (çağrılan)"}, (a, w) -> {
+                          prefs().edit().putBoolean("tasiyici", w == 1).apply();
+                          home();
+                      }).show();
+              }
+              void permissions() {
+                  if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
+                  Uri me = Uri.parse("package:" + getPackageName());
+                  String[] names = {"Diğer uygulamaların üzerinde göster", "Pil kısıtlamasını kaldır", "Uygulama ayarları (Otomatik başlatma, Kilit ekranı)"};
+                  String[] actions = {Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Settings.ACTION_APPLICATION_DETAILS_SETTINGS};
+                  new AlertDialog.Builder(this).setTitle("Sırayla üçünü de açın")
+                      .setItems(names, (a, w) -> startActivity(new Intent(actions[w], me))).show();
+              }
+              static boolean open(DocumentSnapshot f) { return !"tamamlandı".equals(f.getString("durum")); }
+
+              void draw() {
+                  if (list == null) return;
+                  list.removeAllViews();
+                  if (tab == 0) {
+                      text(list, "Çağırmak için makinene dokun. Adını değiştirmek için basılı tut.");
+                      for (int i = 1; i <= 20; i++) {
+                          String id = "m" + i, state = "";
+                          for (DocumentSnapshot f : faults)
+                              if (id.equals(f.getString("makine")) && open(f))
+                                  state += "\n" + ("yeni".equals(f.getString("durum")) ? "🔔 " : "🚚 geliyor: ") + f.getString("metin");
+                          Button x = button(list, machineName(id) + state, v -> call(id));
+                          x.setOnLongClickListener(v -> { rename(id); return true; });
+                      }
+                  } else if (tab == 1) {
+                      if (faults.isEmpty()) text(list, "Çağrı yok.");
+                      for (DocumentSnapshot f : faults) {
+                          String s = f.getString("durum");
+                          text(list, machineName(f.getString("makine")) + ": " + f.getString("metin") + "\n"
+                              + java.text.DateFormat.getDateTimeInstance(3, 3).format(new Date(f.getLong("zaman"))) + ", "
+                              + ("alındı".equals(s) ? "geliyor" : s));
+                          if (open(f)) {
+                              if (carrier() && "yeni".equals(s)) button(list, "Geliyorum", v -> save(f.getReference().update("durum", "alındı")));
+                              button(list, "Tamamlandı / iptal", v -> save(f.getReference().update("durum", "tamamlandı")));
+                          }
+                      }
+                  } else {
+                      button(list, "+ Yeni parça", v -> newItem());
+                      for (DocumentSnapshot d : stock) {
+                          long q = d.getLong("miktar"), min = d.getLong("kritik");
+                          String last = d.getString("son");
+                          button(list, (q <= min ? "⚠️ " : "") + d.getString("ad") + ": " + q + (last == null ? "" : "\n" + last), v -> move(d));
+                      }
+                  }
+              }
+
+              void call(String id) {
+                  String[] types = {"📦 ÜRÜN GETİR", "🏁 ÜRÜN ÇEK", "⏱ 15 dakikaya ürün getir", "⏱ 20 dakikaya ürünü çek", "🚨 ACİL GEL", "🔥 ÜRÜN BİTTİ, KOŞ", "💀 ÖLDÜK BİTTİK, YETİŞ"};
+                  new AlertDialog.Builder(this).setTitle(machineName(id)).setNegativeButton("Vazgeç", null)
+                      .setItems(types, (a, w) -> {
+                          for (DocumentSnapshot f : faults)
+                              if (id.equals(f.getString("makine")) && types[w].equals(f.getString("metin")) && open(f)) {
+                                  toast("Bu çağrı zaten açık."); return;
+                              }
+                          Map<String, Object> f = new HashMap<>();
+                          f.put("makine", id); f.put("ad", machineName(id)); f.put("metin", types[w]); f.put("kim", me());
+                          f.put("durum", "yeni"); f.put("zaman", System.currentTimeMillis());
+                          save(db.collection("arizalar").add(f));
+                          toast("Çağrı gönderiliyor.");
+                      }).show();
+              }
+              void rename(String id) {
+                  LinearLayout l = column();
+                  EditText name = field(l, "Makine adı", InputType.TYPE_CLASS_TEXT);
+                  name.setText(machineName(id));
+                  new AlertDialog.Builder(this).setTitle("Makine adı").setView(l).setNegativeButton("Vazgeç", null)
+                      .setPositiveButton("Kaydet", (a, w) -> {
+                          if (val(name).isEmpty()) return;
+                          Map<String, Object> m = new HashMap<>();
+                          m.put("ad", val(name));
+                          save(db.collection("makineler").document(id).set(m));
+                      }).show();
+              }
+              static long number(EditText e) {
+                  try { return Long.parseLong(val(e)); } catch (NumberFormatException x) { return 0; }
+              }
+              void newItem() {
+                  LinearLayout l = column();
+                  EditText name = field(l, "Parça adı", InputType.TYPE_CLASS_TEXT);
+                  EditText q = field(l, "Miktar", InputType.TYPE_CLASS_NUMBER);
+                  EditText min = field(l, "Kritik seviye", InputType.TYPE_CLASS_NUMBER);
+                  new AlertDialog.Builder(this).setTitle("Yeni parça").setView(l).setNegativeButton("Vazgeç", null)
+                      .setPositiveButton("Kaydet", (a, w) -> {
+                          if (val(name).isEmpty()) { toast("Parça adı boş olamaz."); return; }
+                          Map<String, Object> m = new HashMap<>();
+                          m.put("ad", val(name)); m.put("miktar", number(q)); m.put("kritik", number(min));
+                          save(db.collection("stok").add(m));
+                      }).show();
+              }
+              void move(DocumentSnapshot d) {
+                  LinearLayout l = column();
+                  EditText q = field(l, "Miktar", InputType.TYPE_CLASS_NUMBER);
+                  EditText where = field(l, "Hangi makine / not", InputType.TYPE_CLASS_TEXT);
+                  new AlertDialog.Builder(this).setTitle(d.getString("ad")).setView(l).setNeutralButton("Vazgeç", null)
+                      .setPositiveButton("Giriş", (a, w) -> change(d.getReference(), number(q), val(where)))
+                      .setNegativeButton("Çıkış", (a, w) -> change(d.getReference(), -number(q), val(where))).show();
+              }
+              void change(DocumentReference ref, long n, String where) {
+                  if (n == 0) { toast("Miktar girin."); return; }
+                  String who = me();
+                  save(db.runTransaction(t -> {
+                      long q = t.get(ref).getLong("miktar") + n;
+                      if (q < 0) throw new FirebaseFirestoreException("Stok yetersiz", FirebaseFirestoreException.Code.ABORTED);
+                      t.update(ref, "miktar", q, "son", (n > 0 ? "giriş " : "çıkış ") + Math.abs(n) + " " + where + " (" + who + ")");
+                      return null;
+                  }));
+              }
+          }
+          DOSYA_SONU
+          cat > app/src/main/java/com/stok/takip/CallService.java <<'DOSYA_SONU'
+          package com.stok.takip;
+
+          import android.app.*;
+          import android.content.*;
+          import android.content.pm.ServiceInfo;
+          import android.media.*;
+          import android.os.*;
+          import com.google.firebase.firestore.*;
+
+          public class CallService extends Service {
+              ListenerRegistration sub;
+              MediaPlayer player;
+              PowerManager.WakeLock lock;
+
+              @Override public IBinder onBind(Intent i) { return null; }
+
+              Notification note(String channel, String title, String body, Class<?> target) {
+                  PendingIntent p = PendingIntent.getActivity(this, 0, new Intent(this, target), PendingIntent.FLAG_IMMUTABLE);
+                  Notification.Builder b = new Notification.Builder(this, channel)
+                      .setSmallIcon(android.R.drawable.ic_dialog_alert).setContentTitle(title).setContentText(body).setContentIntent(p);
+                  if (channel.equals("arama")) b.setCategory(Notification.CATEGORY_CALL).setFullScreenIntent(p, true).setOngoing(true);
+                  return b.build();
+              }
+
+              @Override public void onCreate() {
+                  super.onCreate();
+                  NotificationManager nm = getSystemService(NotificationManager.class);
+                  nm.createNotificationChannel(new NotificationChannel("bekle", "Dinleme", NotificationManager.IMPORTANCE_LOW));
+                  NotificationChannel c = new NotificationChannel("arama", "Makine araması", NotificationManager.IMPORTANCE_HIGH);
+                  c.setSound(null, null);
+                  nm.createNotificationChannel(c);
+                  Notification n = note("bekle", "Çağrılar dinleniyor", "Uygulamayı kapatmayın", MainActivity.class);
+                  if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+                  else startForeground(1, n);
+                  lock = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "stok:cagri");
+                  lock.acquire();
+                  sub = FirebaseFirestore.getInstance().collection("arizalar").whereEqualTo("durum", "yeni")
+                      .addSnapshotListener((q, e) -> {
+                          if (e != null) {
+                              nm.notify(1, note("bekle", "Çağrılar ALINAMIYOR", "Uygulamayı yeniden açın", MainActivity.class));
+                              return;
+                          }
+                          if (q.isEmpty()) { silence(); nm.cancel(2); return; }
+                          boolean fresh = false;
+                          String title = "";
+                          for (DocumentChange d : q.getDocumentChanges())
+                              if (d.getType() == DocumentChange.Type.ADDED) {
+                                  fresh = true;
+                                  title = d.getDocument().getString("ad") + " arıyor: " + d.getDocument().getString("metin");
+                              }
+                          if (!fresh) return;
+                          nm.notify(2, note("arama", title, "Açmak için dokun", AlarmActivity.class));
+                          ring();
+                          if (android.provider.Settings.canDrawOverlays(this))
+                              startActivity(new Intent(this, AlarmActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                      });
+              }
+
+              void ring() {
+                  if (player != null) return;
+                  try {
+                      AudioManager a = getSystemService(AudioManager.class);
+                      a.setStreamVolume(AudioManager.STREAM_ALARM, a.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0);
+                      player = new MediaPlayer();
+                      player.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build());
+                      player.setDataSource(this, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM));
+                      player.setLooping(true);
+                      player.prepare();
+                      player.start();
+                  } catch (Exception x) { player = null; }
+                  getSystemService(Vibrator.class).vibrate(VibrationEffect.createWaveform(new long[]{0, 800, 500}, 0));
+              }
+              void silence() {
+                  if (player != null) { player.release(); player = null; }
+                  getSystemService(Vibrator.class).cancel();
+              }
+
+              @Override public int onStartCommand(Intent i, int flags, int id) { return START_STICKY; }
+              @Override public void onDestroy() {
+                  if (sub != null) sub.remove();
+                  silence();
+                  if (lock != null && lock.isHeld()) lock.release();
+                  super.onDestroy();
+              }
+          }
+          DOSYA_SONU
+          cat > app/src/main/java/com/stok/takip/AlarmActivity.java <<'DOSYA_SONU'
+          package com.stok.takip;
+
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.view.WindowManager;
+          import android.widget.*;
+          import com.google.firebase.firestore.*;
+
+          public class AlarmActivity extends Activity {
+              ListenerRegistration sub;
+
+              @Override protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  setShowWhenLocked(true);
+                  setTurnScreenOn(true);
+                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                  LinearLayout l = new LinearLayout(this);
+                  l.setOrientation(LinearLayout.VERTICAL);
+                  l.setPadding(32, 80, 32, 32);
+                  ScrollView s = new ScrollView(this);
+                  s.addView(l);
+                  setContentView(s);
+                  sub = FirebaseFirestore.getInstance().collection("arizalar").whereEqualTo("durum", "yeni")
+                      .addSnapshotListener((q, e) -> {
+                          if (e != null) return;
+                          if (q.isEmpty()) { finish(); return; }
+                          l.removeAllViews();
+                          for (DocumentSnapshot d : q.getDocuments()) {
+                              TextView t = new TextView(this);
+                              t.setText(d.getString("ad") + " ARIYOR\n" + d.getString("metin"));
+                              t.setTextSize(32);
+                              t.setPadding(0, 32, 0, 16);
+                              l.addView(t);
+                              Button x = new Button(this);
+                              x.setText("GELİYORUM");
+                              x.setTextSize(24);
+                              x.setOnClickListener(v -> d.getReference().update("durum", "alındı"));
+                              l.addView(x);
+                          }
+                      });
+              }
+              @Override protected void onDestroy() {
+                  if (sub != null) sub.remove();
+                  super.onDestroy();
+              }
+          }
+          DOSYA_SONU
+      - name: APK derle
+        run: gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stok-takip-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
